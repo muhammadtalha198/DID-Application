@@ -177,15 +177,15 @@ function createOrgs() {
       fatalln "Failed to generate certificates..."
     fi
 
-    infoln "Creating Org2 Identities"
+    # infoln "Creating Org2 Identities"
 
-    set -x
-    cryptogen generate --config=./organizations/cryptogen/crypto-config-org2.yaml --output="organizations"
-    res=$?
-    { set +x; } 2>/dev/null
-    if [ $res -ne 0 ]; then
-      fatalln "Failed to generate certificates..."
-    fi
+    # set -x
+    # cryptogen generate --config=./organizations/cryptogen/crypto-config-org2.yaml --output="organizations"
+    # res=$?
+    # { set +x; } 2>/dev/null
+    # if [ $res -ne 0 ]; then
+    #   fatalln "Failed to generate certificates..."
+    # fi
 
     infoln "Creating Orderer Org Identities"
 
@@ -254,9 +254,9 @@ function createOrgs() {
 
     createOrg1
 
-    infoln "Creating Org2 Identities"
+    # infoln "Creating Org2 Identities"
 
-    createOrg2
+    # createOrg2
 
     infoln "Creating Orderer Org Identities"
 
@@ -264,7 +264,7 @@ function createOrgs() {
 
   fi
 
-  infoln "Generating CCP files for Org1 and Org2"
+  infoln "Generating CCP files for Org1 and Org2 is optional "
   ./organizations/ccp-generate.sh
 }
 

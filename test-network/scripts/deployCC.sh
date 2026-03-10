@@ -53,6 +53,21 @@ FABRIC_CFG_PATH=$PWD/../config/
 . scripts/envVar.sh
 . scripts/ccutils.sh
 
+function org2IsRunning() {
+  # Default test-network deploy script assumes Org1+Org2.
+  # For a single-org DID network we skip Org2 steps if its peer container isn't running.
+  # If docker/podman isn't available, keep the original 2-org behavior.
+  if command -v docker >/dev/null 2>&1; then
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "peer0.org2.example.com"
+    return $?
+  fi
+  if command -v podman >/dev/null 2>&1; then
+    podman ps --format '{{.Names}}' 2>/dev/null | grep -qx "peer0.org2.example.com"
+    return $?
+  fi
+  return 0
+}
+
 function checkPrereqs() {
   jq --version > /dev/null 2>&1
 
@@ -73,11 +88,19 @@ checkPrereqs
 
 PACKAGE_ID=$(peer lifecycle chaincode calculatepackageid ${CC_NAME}.tar.gz)
 
-## Install chaincode on peer0.org1 and peer0.org2
+INCLUDE_ORG2=true
+if ! org2IsRunning; then
+  INCLUDE_ORG2=false
+  warnln "peer0.org2.example.com not running; deploying chaincode to Org1 only"
+fi
+
+## Install chaincode
 infoln "Installing chaincode on peer0.org1..."
 installChaincode 1
-infoln "Install chaincode on peer0.org2..."
-installChaincode 2
+if [ "${INCLUDE_ORG2}" == "true" ]; then
+  infoln "Install chaincode on peer0.org2..."
+  installChaincode 2
+fi
 
 resolveSequence
 
@@ -87,32 +110,45 @@ queryInstalled 1
 ## approve the definition for org1
 approveForMyOrg 1
 
-## check whether the chaincode definition is ready to be committed
-## expect org1 to have approved and org2 not to
-checkCommitReadiness 1 "\"Org1MSP\": true" "\"Org2MSP\": false"
-checkCommitReadiness 2 "\"Org1MSP\": true" "\"Org2MSP\": false"
+if [ "${INCLUDE_ORG2}" == "true" ]; then
+  ## check whether the chaincode definition is ready to be committed
+  ## expect org1 to have approved and org2 not to
+  checkCommitReadiness 1 "\"Org1MSP\": true" "\"Org2MSP\": false"
+  checkCommitReadiness 2 "\"Org1MSP\": true" "\"Org2MSP\": false"
 
-## now approve also for org2
-approveForMyOrg 2
+  ## now approve also for org2
+  approveForMyOrg 2
 
-## check whether the chaincode definition is ready to be committed
-## expect them both to have approved
-checkCommitReadiness 1 "\"Org1MSP\": true" "\"Org2MSP\": true"
-checkCommitReadiness 2 "\"Org1MSP\": true" "\"Org2MSP\": true"
+  ## check whether the chaincode definition is ready to be committed
+  ## expect them both to have approved
+  checkCommitReadiness 1 "\"Org1MSP\": true" "\"Org2MSP\": true"
+  checkCommitReadiness 2 "\"Org1MSP\": true" "\"Org2MSP\": true"
 
-## now that we know for sure both orgs have approved, commit the definition
-commitChaincodeDefinition 1 2
+  ## now that we know for sure both orgs have approved, commit the definition
+  commitChaincodeDefinition 1 2
 
-## query on both orgs to see that the definition committed successfully
-queryCommitted 1
-queryCommitted 2
+  ## query on both orgs to see that the definition committed successfully
+  queryCommitted 1
+  queryCommitted 2
+else
+  ## single-org channel: only Org1 approval is required
+  checkCommitReadiness 1 "\"Org1MSP\": true"
+
+  ## commit using Org1 peer connection only
+  commitChaincodeDefinition 1
+  queryCommitted 1
+fi
 
 ## Invoke the chaincode - this does require that the chaincode have the 'initLedger'
 ## method defined
 if [ "$CC_INIT_FCN" = "NA" ]; then
   infoln "Chaincode initialization is not required"
 else
-  chaincodeInvokeInit 1 2
+  if [ "${INCLUDE_ORG2}" == "true" ]; then
+    chaincodeInvokeInit 1 2
+  else
+    chaincodeInvokeInit 1
+  fi
 fi
 
 exit 0
