@@ -1,0 +1,153 @@
+---
+# fabric-network/ansible/deploy.yml
+# Main deployment playbook for single-node setup.
+
+- name: Deploy Hyperledger Fabric DID Network (single node)
+  hosts: fabric_nodes
+  become: yes
+
+  tasks:
+    - name: Install required packages
+      apt:
+        name:
+          - docker.io
+          - docker-compose
+          - python3-pip
+          - git
+          - curl
+        state: present
+        update_cache: yes
+
+    - name: Install Docker Python SDK
+      pip:
+        name: docker
+        state: present
+
+    - name: Ensure Docker service is running
+      service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Create fabric-network base directory
+      file:
+        path: /opt/fabric-network
+        state: directory
+        mode: '0755'
+
+    - name: Create subdirectories
+      file:
+        path: "/opt/fabric-network/{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - crypto-config
+        - channel-artifacts
+        - chaincode
+        - scripts
+        - config
+        - docker
+
+    - name: Copy environment file
+      copy:
+        src: ../.env
+        dest: /opt/fabric-network/.env
+        mode: '0644'
+
+    - name: Copy docker-compose file
+      copy:
+        src: ../docker/docker-compose.yaml
+        dest: /opt/fabric-network/docker/docker-compose.yaml
+        mode: '0644'
+
+    - name: Copy config files
+      copy:
+        src: "{{ item }}"
+        dest: /opt/fabric-network/config/
+        mode: '0644'
+      loop:
+        - ../config/crypto-config.yaml
+        - ../config/configtx.yaml
+
+    - name: Copy scripts
+      copy:
+        src: "{{ item }}"
+        dest: /opt/fabric-network/scripts/
+        mode: '0755'
+      loop:
+        - ../scripts/createChannel.sh
+        - ../scripts/deployChaincode.sh
+
+    - name: Copy crypto material
+      copy:
+        src: ../crypto-config/
+        dest: /opt/fabric-network/crypto-config/
+        mode: '0755'
+
+    - name: Copy channel artifacts
+      copy:
+        src: ../channel-artifacts/
+        dest: /opt/fabric-network/channel-artifacts/
+        mode: '0755'
+
+    - name: Copy chaincode (reference only; path used from .env)
+      copy:
+        src: ../../asset-transfer-basic/chaincode-go/
+        dest: /opt/fabric-network/chaincode/asset-transfer-basic/
+        mode: '0755'
+
+    - name: Copy blockchain-service (Go API)
+      copy:
+        src: ../../blockchain-service/
+        dest: /opt/fabric-network/blockchain-service/
+        mode: '0755'
+
+    - name: Download Fabric binaries (if not present)
+      shell: |
+        curl -sSL https://bit.ly/2ysbOFE | bash -s -- 2.5.0 1.5.7
+      args:
+        chdir: /opt/fabric-network
+        creates: /opt/fabric-network/bin/peer
+
+    - name: Ensure Fabric binaries on PATH (system-wide)
+      lineinfile:
+        path: /etc/profile
+        line: 'export PATH=$PATH:/opt/fabric-network/bin'
+        state: present
+
+    - name: Bring up Fabric network with Docker Compose
+      docker_compose:
+        project_src: /opt/fabric-network/docker
+        files:
+          - docker-compose.yaml
+        state: present
+        pull: yes
+
+    - name: Wait for containers to start
+      wait_for:
+        timeout: 30
+
+    - name: Create channel and join peers
+      shell: |
+        cd /opt/fabric-network/scripts
+        ./createChannel.sh
+      environment:
+        PATH: "/opt/fabric-network/bin:{{ ansible_env.PATH }}"
+        FABRIC_CFG_PATH: /opt/fabric-network/config
+
+    - name: Deploy chaincode
+      shell: |
+        cd /opt/fabric-network/scripts
+        ./deployChaincode.sh
+      environment:
+        PATH: "/opt/fabric-network/bin:{{ ansible_env.PATH }}"
+        FABRIC_CFG_PATH: /opt/fabric-network/config
+
+    - name: Show running containers
+      shell: docker ps --format "table {{ '{{' }}.Names{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}"
+      register: container_status
+
+    - name: Containers status
+      debug:
+        msg: "{{ container_status.stdout }}"
+
