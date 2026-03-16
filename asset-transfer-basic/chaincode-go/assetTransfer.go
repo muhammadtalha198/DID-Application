@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	assetChaincode, err := contractapi.NewChaincode(&chaincode.SmartContract{}, &chaincode.DIDContract{})
+	assetChaincode, err := contractapi.NewChaincode(&chaincode.DIDContract{})
 	if err != nil {
 		log.Panicf("Error creating asset-transfer-basic chaincode: %v", err)
 	}
@@ -21,3 +21,8 @@ func main() {
 		log.Panicf("Error starting asset-transfer-basic chaincode: %v", err)
 	}
 }
+
+// ./network.sh down
+// ./network.sh up -s couchdb
+// ./network.sh createChannel -c didchannel
+// ./network.sh deployCC -ccn didinfo -ccp ../asset-transfer-basic/chaincode-go/ -ccl go

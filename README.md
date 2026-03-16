@@ -71,3 +71,58 @@ Hyperledger Project source code files are made available under the Apache
 License, Version 2.0 (Apache-2.0), located in the [LICENSE](LICENSE) file.
 Hyperledger Project documentation files are made available under the Creative
 Commons Attribution 4.0 International License (CC-BY-4.0), available at http://creativecommons.org/licenses/by/4.0/.
+
+./network.sh down
+./network.sh up
+./network.sh up -s couchdb
+./network.sh createChannel -c didchannel
+./network.sh deployCC -c didchannel -ccn basic -ccp ../asset-transfer-basic/chaincode-go -ccl go
+
+export PATH=${PWD}/../bin:$PATH
+export FABRIC_CFG_PATH=$PWD/../config/
+
+export CORE_PEER_TLS_ENABLED=true
+export CORE_PEER_LOCALMSPID="Org1MSP"
+export CORE_PEER_TLS_ROOTCERT_FILE=${PWD}/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt
+export CORE_PEER_MSPCONFIGPATH=${PWD}/organizations/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp
+export CORE_PEER_ADDRESS=localhost:7051
+
+
+peer chaincode invoke \
+  -o localhost:7050 --ordererTLSHostnameOverride orderer.example.com \
+  --tls --cafile "${PWD}/organizations/ordererOrganizations/example.com/tlsca/tlsca.example.com-cert.pem" \
+  -C didchannel -n basic \
+  --peerAddresses localhost:7051 \
+  --tlsRootCertFiles "${PWD}/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt" \
+  -c '{"Args":["InitLedger"]}'
+
+
+# To register a DID user: not work 
+
+  peer chaincode invoke \
+  -o localhost:7050 --ordererTLSHostnameOverride orderer.example.com \
+  --tls --cafile "${PWD}/organizations/ordererOrganizations/example.com/tlsca/tlsca.example.com-cert.pem" \
+  -C didchannel -n basic \
+  -c '{"Args":["RegisterUser","did:example:123","Ali","ali@test.com","+923001112233","35202-1234567-1","pk123","Lahore","ipfs://hash"]}'
+
+  peer chaincode query -C didchannel -n basic -c '{"Args":["GetUser","did:example:123"]}'
+
+
+# will work : 
+
+peer chaincode invoke \
+  -o localhost:7050 --ordererTLSHostnameOverride orderer.example.com \
+  --tls --cafile "${PWD}/organizations/ordererOrganizations/example.com/tlsca/tlsca.example.com-cert.pem" \
+  -C didchannel -n basic \
+  -c '{"Args":["DIDContract:RegisterUser","did:example:123","Ali","ali@test.com","+923001112233","35202-1234567-1","pk123","Lahore","ipfs://hash"]}'
+
+  peer chaincode query \
+  -C didchannel -n basic \
+  -c '{"Args":["DIDContract:GetUser","did:example:123"]}'
+
+
+# for end points 
+
+cd fabric-samples/blockchain-service
+export TEST_NETWORK_PATH="/Users/swatitech/Documents/oneOrg/fabric-samples/test-network"
+go run cmd/server/main.go
