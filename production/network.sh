@@ -15,6 +15,7 @@ fi
 source "${ENV_FILE}"
 
 export PRODUCTION_HOME="${ROOTDIR}"
+export FABRIC_CFG_PATH="${ROOTDIR}/config"
 
 printHelp() {
   cat <<'EOF'

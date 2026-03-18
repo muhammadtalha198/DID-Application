@@ -34,8 +34,8 @@ INIT_REQUIRED=""
 CC_END_POLICY=""
 CC_COLL_CONFIG=""
 
-# Point to our configtx folder
-FABRIC_CFG_PATH="$(dirname "$0")/../config"
+# Peer CLI needs core.yaml from this config dir (use absolute path and export for child scripts)
+export FABRIC_CFG_PATH="$(cd "$(dirname "$0")/../config" && pwd)"
 
 # import utils and envVar
 . "$(dirname "$0")/envVar.sh"

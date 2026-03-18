@@ -20,7 +20,8 @@ println "- CC_SRC_PATH: ${C_GREEN}${CC_SRC_PATH}${C_RESET}"
 println "- CC_SRC_LANGUAGE: ${C_GREEN}${CC_SRC_LANGUAGE}${C_RESET}"
 println "- CC_VERSION: ${C_GREEN}${CC_VERSION}${C_RESET}"
 
-FABRIC_CFG_PATH=$PWD/../config/
+# Peer CLI needs core.yaml; use script-relative path so it works when run from production/ or scripts/
+export FABRIC_CFG_PATH="$(cd "$(dirname "$0")/.." && pwd)/config"
 
 #User has not provided a name
 if [ -z "$CC_NAME" ] || [ "$CC_NAME" = "NA" ]; then
