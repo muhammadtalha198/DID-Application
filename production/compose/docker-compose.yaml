@@ -1,0 +1,262 @@
+
+# Copyright IBM Corp. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+#──────────────────────────────────────────
+# VOLUMES
+# Named volumes store data on server disk
+# Data survives container restarts
+# Without these all blockchain data
+# is lost when containers restart
+#──────────────────────────────────────────
+volumes:
+  ca_org1_data:
+  ca_orderer_data:
+  orderer.example.com:
+  peer0.org1.example.com:
+  couchdb0_data:
+
+#──────────────────────────────────────────
+# NETWORK
+# All containers share this network
+# They talk to each other by container name
+#──────────────────────────────────────────
+networks:
+  fabric-did-network:
+    name: ${NETWORK_NAME}
+
+services:
+
+  #────────────────────────────────────────
+  # CA FOR ORG1
+  # Issues certificates for:
+  # → peer0, admin, appUser
+  # Must start BEFORE all other services
+  # registerEnroll.sh connects here
+  #────────────────────────────────────────
+  ca_org1:
+    image: hyperledger/fabric-ca:${CA_IMAGE_TAG}
+    container_name: ca_org1
+    environment:
+      - FABRIC_CA_HOME=/etc/hyperledger/fabric-ca-server
+      - FABRIC_CA_SERVER_CA_NAME=ca-org1
+      - FABRIC_CA_SERVER_TLS_ENABLED=true
+      - FABRIC_CA_SERVER_PORT=7054
+      - FABRIC_CA_SERVER_OPERATIONS_LISTENADDRESS=0.0.0.0:17054
+    ports:
+      - "${CA_ORG1_PORT}:7054"
+      - "17054:17054"
+    command: sh -c 'fabric-ca-server start -b ${CA_ORG1_ADMIN_USER}:${CA_ORG1_ADMIN_PASS} -d'
+    volumes:
+      # Named volume keeps CA database on disk
+      - ca_org1_data:/etc/hyperledger/fabric-ca-server
+      # CA config file we edited
+      - ../organizations/fabric-ca/org1:/etc/hyperledger/fabric-ca-server/config
+    networks:
+      - fabric-did-network
+    restart: unless-stopped
+
+  #────────────────────────────────────────
+  # CA FOR ORDERER ORG
+  # Issues certificates for:
+  # → orderer, ordererAdmin
+  # Must start BEFORE orderer container
+  #────────────────────────────────────────
+  ca_orderer:
+    image: hyperledger/fabric-ca:${CA_IMAGE_TAG}
+    container_name: ca_orderer
+    environment:
+      - FABRIC_CA_HOME=/etc/hyperledger/fabric-ca-server
+      - FABRIC_CA_SERVER_CA_NAME=ca-orderer
+      - FABRIC_CA_SERVER_TLS_ENABLED=true
+      - FABRIC_CA_SERVER_PORT=9054
+      - FABRIC_CA_SERVER_OPERATIONS_LISTENADDRESS=0.0.0.0:19054
+    ports:
+      - "${CA_ORDERER_PORT}:9054"
+      - "19054:19054"
+    command: sh -c 'fabric-ca-server start -b ${CA_ORDERER_ADMIN_USER}:${CA_ORDERER_ADMIN_PASS} -d'
+    volumes:
+      # Named volume keeps CA database on disk
+      - ca_orderer_data:/etc/hyperledger/fabric-ca-server
+      # CA config file we edited
+      - ../organizations/fabric-ca/ordererOrg:/etc/hyperledger/fabric-ca-server/config
+    networks:
+      - fabric-did-network
+    restart: unless-stopped
+
+  #────────────────────────────────────────
+  # COUCHDB
+  # World state database for peer0
+  # Stores current values of all DIDs
+  # Must start BEFORE peer0
+  # Access UI: http://SERVER_IP:5984/_utils
+  #────────────────────────────────────────
+  couchdb0:
+    image: couchdb:${COUCHDB_IMAGE_TAG}
+    container_name: couchdb0
+    environment:
+      - COUCHDB_USER=${COUCHDB0_USER}
+      - COUCHDB_PASSWORD=${COUCHDB0_PASSWORD}
+    ports:
+      - "${COUCHDB0_PORT:-5984}:5984"
+    volumes:
+      # Named volume keeps world state on disk
+      - couchdb0_data:/opt/couchdb/data
+    networks:
+      - fabric-did-network
+    restart: unless-stopped
+
+  #────────────────────────────────────────
+  # ORDERER
+  # Orders all transactions into blocks
+  # Reads genesis.block on startup
+  # Must start AFTER CAs and enrollment
+  #────────────────────────────────────────
+  orderer.example.com:
+    image: hyperledger/fabric-orderer:${FABRIC_IMAGE_TAG}
+    container_name: orderer.example.com
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
+      - ORDERER_GENERAL_LISTENPORT=7050
+      - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
+      - ORDERER_GENERAL_LOCALMSPDIR=/var/hyperledger/orderer/msp
+      # TLS settings
+      - ORDERER_GENERAL_TLS_ENABLED=true
+      - ORDERER_GENERAL_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      # Raft cluster settings
+      - ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      # Genesis block bootstrap
+      # This is different from test-network
+      # Test-network uses none + channel participation
+      # We use file + genesis block (simpler)
+      - ORDERER_GENERAL_BOOTSTRAPMETHOD=none
+      - ORDERER_CHANNELPARTICIPATION_ENABLED=true
+      # Admin settings
+      - ORDERER_ADMIN_TLS_ENABLED=true
+      - ORDERER_ADMIN_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_ADMIN_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_ADMIN_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_TLS_CLIENTROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_LISTENADDRESS=0.0.0.0:7053
+      - ORDERER_OPERATIONS_LISTENADDRESS=0.0.0.0:9443
+    working_dir: /root
+    command: orderer
+    volumes:
+      # Genesis block created by configtxgen
+      # - ../channel-artifacts/genesis.block:/var/hyperledger/orderer/orderer.genesis.block
+      # Orderer MSP certificate from registerEnroll.sh
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer.example.com/msp:/var/hyperledger/orderer/msp
+      # Orderer TLS certificate from registerEnroll.sh
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer.example.com/tls:/var/hyperledger/orderer/tls
+      # Named volume stores blockchain data on disk
+      - orderer.example.com:/var/hyperledger/production/orderer
+    ports:
+      - 7050:7050
+      - 7053:7053
+      - 9443:9443
+    networks:
+      - fabric-did-network
+    restart: unless-stopped
+
+  #────────────────────────────────────────
+  # PEER0
+  # Main blockchain node
+  # Stores blocks, runs chaincode
+  # Your API connects here
+  # Must start AFTER orderer and couchdb0
+  #────────────────────────────────────────
+  peer0.org1.example.com:
+    image: hyperledger/fabric-peer:${FABRIC_IMAGE_TAG}
+    container_name: peer0.org1.example.com
+    environment:
+      - FABRIC_CFG_PATH=/etc/hyperledger/peercfg
+      - FABRIC_LOGGING_SPEC=INFO
+      # TLS settings
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/fabric/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/fabric/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/fabric/tls/ca.crt
+      # Peer identity settings
+      - CORE_PEER_ID=peer0.org1.example.com
+      - CORE_PEER_ADDRESS=peer0.org1.example.com:7051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:7051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.org1.example.com:7052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:7052
+      # Gossip settings
+      # Points to itself for single peer setup
+      # When you add peer1 change to peer1 address
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.org1.example.com:7051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.org1.example.com:7051
+      - CORE_PEER_LOCALMSPID=Org1MSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/fabric/msp
+      # CouchDB settings
+      - CORE_LEDGER_STATE_STATEDATABASE=CouchDB
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_COUCHDBADDRESS=couchdb0:5984
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_USERNAME=${COUCHDB0_USER}
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_PASSWORD=${COUCHDB0_PASSWORD}
+      - CORE_OPERATIONS_LISTENADDRESS=peer0.org1.example.com:9444
+      - CORE_CHAINCODE_EXECUTETIMEOUT=300s
+      # Chaincode image builds require access to Docker daemon.
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - CORE_VM_ENDPOINT=unix:///var/run/docker.sock
+      # Docker Desktop workaround: avoid BuildKit proxy broken-pipe
+      - DOCKER_BUILDKIT=0
+    depends_on:
+      - couchdb0
+      - orderer.example.com
+    working_dir: /root
+    command: peer node start
+    volumes:
+      # Peer MSP certificate from registerEnroll.sh
+      - ../organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/msp:/etc/hyperledger/fabric/msp
+      # Peer TLS certificate from registerEnroll.sh
+      - ../organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls:/etc/hyperledger/fabric/tls
+      # Peer config (core.yaml)
+      - ../config:/etc/hyperledger/peercfg
+      # Named volume stores blockchain data on disk
+      - peer0.org1.example.com:/var/hyperledger/production
+      # Docker socket so peer can build chaincode containers
+      - ${DOCKER_SOCK_PATH}:/var/run/docker.sock
+    ports:
+      - 7051:7051
+      - 9444:9444
+    networks:
+      - fabric-did-network
+    restart: unless-stopped
+
+  #────────────────────────────────────────
+  # BLOCKCHAIN API
+  # Your Go REST API
+  # Built from your source code
+  # Connects to peer0 to submit transactions
+  # Must start AFTER peer0
+  #────────────────────────────────────────
+  blockchain-api:
+    container_name: blockchain-api
+    build:
+      context: ../blockchain-service
+      dockerfile: Dockerfile
+    environment:
+      - FABRIC_MSP_ID=${ORG_MSP}
+      - FABRIC_CHANNEL_NAME=${CHANNEL_NAME}
+      - FABRIC_CHAINCODE_NAME=${CHAINCODE_NAME}
+      - FABRIC_PEER_ENDPOINT=peer0.org1.example.com:7051
+      - FABRIC_PEER_HOST_OVERRIDE=peer0.org1.example.com
+      - FABRIC_CRYPTO_PATH=/app/crypto
+      - SERVER_PORT=${API_PORT}
+    volumes:
+      # Mount org1 crypto folder into container
+      # API reads appUser cert and peer TLS cert from here
+      - ../organizations/peerOrganizations/org1.example.com:/app/crypto
+    ports:
+      - "${API_PORT}:${API_PORT}"
+    depends_on:
+      - peer0.org1.example.com
+    networks:
+      - fabric-did-network
+    restart: unless-stopped

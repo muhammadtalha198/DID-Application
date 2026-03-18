@@ -1,0 +1,7 @@
+.env
+organizations/ordererOrganizations/
+organizations/peerOrganizations/
+channel-artifacts/
+backups/
+logs/
+*.tar.gz
